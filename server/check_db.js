@@ -1,0 +1,5 @@
+const Database = require('better-sqlite3')
+const db = new Database('rural_governance.db')
+const rows = db.prepare('SELECT * FROM finance_records').all()
+console.log(JSON.stringify(rows, null, 2))
+db.close()
