@@ -9,6 +9,39 @@
 
     <!-- 财务收支 -->
     <template v-if="activeSection === 'records'">
+      <!-- 汇总卡片 -->
+      <el-row :gutter="16" style="margin-bottom: 16px">
+        <el-col :xs="24" :sm="8">
+          <div class="stat-card stat-card-income" @click="activeSection = 'analysis'">
+            <div class="stat-card-icon">💰</div>
+            <div class="stat-card-body">
+              <div class="stat-card-label">总收入</div>
+              <div class="stat-card-value income">¥{{ totalIncome.toLocaleString() }}</div>
+            </div>
+          </div>
+        </el-col>
+        <el-col :xs="24" :sm="8">
+          <div class="stat-card stat-card-expense" @click="activeSection = 'analysis'">
+            <div class="stat-card-icon">📉</div>
+            <div class="stat-card-body">
+              <div class="stat-card-label">总支出</div>
+              <div class="stat-card-value expense">¥{{ totalExpense.toLocaleString() }}</div>
+            </div>
+          </div>
+        </el-col>
+        <el-col :xs="24" :sm="8">
+          <div class="stat-card stat-card-balance" @click="activeSection = 'analysis'">
+            <div class="stat-card-icon">📊</div>
+            <div class="stat-card-body">
+              <div class="stat-card-label">净结余</div>
+              <div class="stat-card-value" :class="netBalance >= 0 ? 'balance-positive' : 'balance-negative'">
+                ¥{{ netBalance.toLocaleString() }}
+              </div>
+            </div>
+          </div>
+        </el-col>
+      </el-row>
+
       <div class="section-toolbar">
         <el-button type="primary" @click="openRecordDialog()">新增记录</el-button>
         <span class="section-title">财务收支记录</span>
@@ -88,6 +121,20 @@
           <div class="chart-box">
             <h3>月度收支趋势（折线图）</h3>
             <div ref="lineChartRef" style="height: 350px"></div>
+          </div>
+        </el-col>
+        <!-- 仪表盘图：收支健康度 -->
+        <el-col :xs="24" :sm="12" :md="6">
+          <div class="chart-box">
+            <h3>收支健康度</h3>
+            <div ref="gaugeHealthRef" style="height: 300px"></div>
+          </div>
+        </el-col>
+        <!-- 仪表盘图：结余率 -->
+        <el-col :xs="24" :sm="12" :md="6">
+          <div class="chart-box">
+            <h3>结余率</h3>
+            <div ref="gaugeBalanceRef" style="height: 300px"></div>
           </div>
         </el-col>
       </el-row>
@@ -390,6 +437,8 @@ const visualSummaryCards = computed(() => {
 const pieChartRef = ref<HTMLElement>()
 const barChartRef = ref<HTMLElement>()
 const lineChartRef = ref<HTMLElement>()
+const gaugeHealthRef = ref<HTMLElement>()
+const gaugeBalanceRef = ref<HTMLElement>()
 const charts: echarts.ECharts[] = []
 
 function initAnalysisCharts() {
@@ -478,6 +527,106 @@ function initAnalysisCharts() {
         { name: '收入', type: 'line', data: lineIncomes, smooth: true, lineStyle: { color: '#67c23a' }, itemStyle: { color: '#67c23a' } },
         { name: '支出', type: 'line', data: lineExpenses, smooth: true, lineStyle: { color: '#f56c6c' }, itemStyle: { color: '#f56c6c' } },
       ],
+    })
+  }
+
+  const incomeVal = totalIncome.value
+  const expenseVal = totalExpense.value
+  const balanceVal = netBalance.value
+
+  // ----- 仪表盘图：收支健康度 -----
+  if (gaugeHealthRef.value) {
+    const gaugeHealth = echarts.init(gaugeHealthRef.value)
+    charts.push(gaugeHealth)
+    // 健康度 = 收入/(收入+支出) * 100，结余为正则加分
+    const totalFlow = incomeVal + expenseVal
+    const healthScore = totalFlow > 0
+      ? Math.min(100, Math.round((incomeVal / totalFlow) * 80 + (balanceVal > 0 ? 20 : 0)))
+      : 50
+    gaugeHealth.setOption({
+      series: [{
+        type: 'gauge',
+        startAngle: 210,
+        endAngle: -30,
+        center: ['50%', '55%'],
+        radius: '90%',
+        min: 0,
+        max: 100,
+        splitNumber: 10,
+        axisLine: {
+          show: true,
+          lineStyle: {
+            width: 18,
+            color: [
+              [0.3, '#f56c6c'],
+              [0.7, '#e6a23c'],
+              [1, '#67c23a'],
+            ],
+          },
+        },
+        pointer: { length: '60%', width: 6, itemStyle: { color: '#409eff' } },
+        axisTick: { distance: -18, length: 8, lineStyle: { width: 1, color: '#999' } },
+        splitLine: { distance: -22, length: 18, lineStyle: { width: 2, color: '#999' } },
+        axisLabel: { distance: 30, color: '#999', fontSize: 10 },
+        detail: {
+          valueAnimation: true,
+          fontSize: 24,
+          fontWeight: 'bold',
+          color: '#303133',
+          offsetCenter: [0, '65%'],
+          formatter: '{value}分',
+        },
+        title: { offsetCenter: [0, '90%'], fontSize: 13, color: '#606266' },
+        data: [{ value: healthScore, name: '健康度评分' }],
+      }],
+    })
+  }
+
+  // ----- 仪表盘图：结余率 -----
+  if (gaugeBalanceRef.value) {
+    const gaugeBalance = echarts.init(gaugeBalanceRef.value)
+    charts.push(gaugeBalance)
+    // 结余率 = (收入-支出)/收入 * 100，范围 clamp 到 0~100
+    const balanceRate = incomeVal > 0
+      ? Math.min(100, Math.max(0, Math.round((balanceVal / incomeVal) * 100)))
+      : 0
+    gaugeBalance.setOption({
+      series: [{
+        type: 'gauge',
+        startAngle: 210,
+        endAngle: -30,
+        center: ['50%', '55%'],
+        radius: '90%',
+        min: 0,
+        max: 100,
+        splitNumber: 10,
+        axisLine: {
+          show: true,
+          lineStyle: {
+            width: 18,
+            color: [
+              [0.2, '#f56c6c'],
+              [0.5, '#e6a23c'],
+              [0.8, '#67c23a'],
+              [1, '#409eff'],
+            ],
+          },
+        },
+        pointer: { length: '60%', width: 6, itemStyle: { color: '#8b5cf6' } },
+        axisTick: { distance: -18, length: 8, lineStyle: { width: 1, color: '#999' } },
+        splitLine: { distance: -22, length: 18, lineStyle: { width: 2, color: '#999' } },
+        axisLabel: { distance: 30, color: '#999', fontSize: 10 },
+        detail: {
+          valueAnimation: true,
+          fontSize: 24,
+          fontWeight: 'bold',
+          color: '#303133',
+          offsetCenter: [0, '65%'],
+          formatter: '{value}%',
+        },
+        title: { offsetCenter: [0, '90%'], fontSize: 13, color: '#606266' },
+        data: [{ value: balanceRate, name: '结余率' }],
+      }],
     })
   }
 }
@@ -604,6 +753,79 @@ async function saveAsset() {
 }
 .amount-expense {
   color: #f56c6c;
+}
+
+/* 汇总卡片 */
+.stat-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 18px 20px;
+  border-radius: 10px;
+  cursor: pointer;
+  transition: all 0.25s ease;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.06);
+  background: #fff;
+  border: 1px solid #ebeef5;
+}
+.stat-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.1);
+}
+.stat-card-income {
+  border-left: 4px solid #67c23a;
+}
+.stat-card-expense {
+  border-left: 4px solid #f56c6c;
+}
+.stat-card-balance {
+  border-left: 4px solid #409eff;
+}
+.stat-card-icon {
+  font-size: 32px;
+  flex-shrink: 0;
+}
+.stat-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.stat-card-label {
+  font-size: 13px;
+  color: #909399;
+}
+.stat-card-value {
+  font-size: 20px;
+  font-weight: 700;
+  color: #303133;
+}
+.stat-card-value.income {
+  color: #67c23a;
+}
+.stat-card-value.expense {
+  color: #f56c6c;
+}
+.stat-card-value.balance-positive {
+  color: #409eff;
+}
+.stat-card-value.balance-negative {
+  color: #f56c6c;
+}
+
+.chart-box {
+  background: #fff;
+  border-radius: 10px;
+  padding: 16px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.06);
+  border: 1px solid #ebeef5;
+  margin-bottom: 16px;
+}
+.chart-box h3 {
+  margin: 0 0 8px 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: #303133;
+  text-align: center;
 }
 </style>
 
